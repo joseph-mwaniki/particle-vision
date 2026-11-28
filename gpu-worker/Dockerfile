@@ -129,6 +129,7 @@ RUN cmake .. \
     -DCUDA_ENABLED=ON \
     -DCMAKE_CUDA_ARCHITECTURES="80;86;89;90" \
     -DCOLMAP_HASH_MAP_BACKEND=STD \
+    -DFETCH_ONNX=OFF \
     -DCMAKE_INSTALL_PREFIX=/usr/local
 
 RUN ninja -j"$(nproc)"
