@@ -1,4 +1,3 @@
-
 # GPU Worker + gsplat Engine - Vast.ai / RunPod GPU container
 #
 # Build from repository root:
@@ -130,6 +129,7 @@ RUN cmake .. \
     -DCMAKE_CUDA_ARCHITECTURES="80;86;89;90" \
     -DCOLMAP_HASH_MAP_BACKEND=STD \
     -DFETCH_ONNX=OFF \
+    -DONNX_ENABLED=OFF \
     -DCMAKE_INSTALL_PREFIX=/usr/local
 
 RUN ninja -j"$(nproc)"
