@@ -492,7 +492,7 @@ def test_selector_config_compatibility():
     assert cfg.continuity_aware is True
     assert cfg.enforce_continuity is True
     assert cfg.conservative_redundancy is True
-    assert cfg.radical_uniform_sampling is True
+    assert cfg.radical_uniform_sampling is False
     assert cfg.radical_interval_seconds == 3.0
     assert cfg.radical_start_seconds == 3.0
 
@@ -520,7 +520,7 @@ def test_selector_config_compatibility():
     assert d["max_frame_gap"] == 25
     assert d["continuity_aware"] is True
     assert d["conservative_redundancy"] is True
-    assert d["radical_uniform_sampling"] is True
+    assert d["radical_uniform_sampling"] is False
     assert d["radical_interval_seconds"] == 3.0
     assert d["radical_start_seconds"] == 3.0
 
@@ -602,7 +602,7 @@ def test_uniform_sampling_config_round_trip():
         experimental_uniform_sampling=True,
         experimental_interval_seconds=0.75,
         experimental_start_seconds=1.25,
-        radical_uniform_sampling=True,
+        radical_uniform_sampling=False,
         radical_interval_seconds=2.5,
         radical_start_seconds=0.5,
     )
@@ -612,26 +612,23 @@ def test_uniform_sampling_config_round_trip():
     assert restored.experimental_uniform_sampling is True
     assert restored.experimental_interval_seconds == 0.75
     assert restored.experimental_start_seconds == 1.25
-    assert restored.radical_uniform_sampling is True
+    assert restored.radical_uniform_sampling is False
     assert restored.radical_interval_seconds == 2.5
     assert restored.radical_start_seconds == 0.5
 
 
-def test_default_radical_sampling_uses_three_second_gap_without_fallback(
+def test_default_selection_does_not_use_radical_uniform_sampling(
     tmp_path, monkeypatch
 ):
-    video = tmp_path / "radical_default.mp4"
+    video = tmp_path / "default_sampling.mp4"
     _write_test_video(video, fps=10, seconds=8)
-    job_root = tmp_path / "radical_default"
-    progress_updates = []
-
-    def fail_if_called(*_args, **_kwargs):
-        raise AssertionError("Similarity logic should be bypassed")
-
-    monkeypatch.setattr(frame_selector, "prepare_similarity_frame", fail_if_called)
-    monkeypatch.setattr(frame_selector, "compute_similarity", fail_if_called)
-    monkeypatch.setattr(frame_selector, "evaluate_temporal_bridge", fail_if_called)
-    monkeypatch.setattr(frame_selector, "enforce_continuity", fail_if_called)
+    job_root = tmp_path / "default_sampling"
+    similarity_calls = []
+    monkeypatch.setattr(
+        frame_selector,
+        "compute_similarity",
+        lambda *_args, **_kwargs: similarity_calls.append(True) or 0.0,
+    )
     monkeypatch.setattr(frame_selector, "classify_blur", lambda *_args: "sharp")
     monkeypatch.setattr(
         frame_selector, "analyze_exposure", lambda *_args: (100.0, 0.0, 0.0, "good")
@@ -646,30 +643,12 @@ def test_default_radical_sampling_uses_three_second_gap_without_fallback(
         ),
         output_root=job_root / "frame_selection",
         colmap_images_dir=job_root / "colmap" / "images",
-        progress_callback=lambda progress, message, updates: progress_updates.append(
-            (progress, message, updates)
-        ),
     )
 
-    timestamps = [entry["timestamp"] for entry in result["selected_frames"]]
-    filenames = [entry["output_file"] for entry in result["selected_frames"]]
-    assert timestamps == [3.0, 6.0]
-    assert result["selected_count"] == 2
-    assert result["stats"]["selected_frames"] == 2
-    assert result["stats"]["safety_net_added_count"] == 0
-    assert result["stats"]["radical_uniform_sampling"] is True
-    assert filenames == [
-        f"{result['job_id'][:12]}_frame_000001.jpg",
-        f"{result['job_id'][:12]}_frame_000002.jpg",
-    ]
-    assert all(
-        (job_root / "colmap" / "images" / filename).is_file()
-        for filename in filenames
-    )
-    assert any(
-        message == "Applying radical 3.0s uniform downsampling"
-        for _, message, _ in progress_updates
-    )
+    assert similarity_calls
+    assert result["selected_count"] > 2
+    assert result["stats"]["radical_uniform_sampling"] is False
+    assert not any("radical uniform sampling" in warning.lower() for warning in result["warnings"])
 
 
 def test_redundancy_filtering_cannot_violate_maximum_gap(tmp_path):
