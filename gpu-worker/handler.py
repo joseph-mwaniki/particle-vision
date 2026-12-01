@@ -29,6 +29,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 _TERMINAL_STATUSES = frozenset({"FAILED", "COMPLETED"})
+_VALID_MATCHERS = frozenset({"auto", "exhaustive", "sequential"})
 
 
 def send_callback(callback_url: str, payload: dict) -> None:
@@ -52,6 +53,7 @@ def process_job(
     source_files: list[dict[str, str]],
     output_uploads: dict[str, dict[str, str]],
     callback_url: str,
+    matcher: str = "auto",
 ) -> None:
     """Run training pipeline in a background thread."""
 
@@ -100,7 +102,14 @@ def process_job(
 
             require_pipeline_environment()
 
-        run_pipeline(job_id, source_files, output_uploads, on_status, use_mock=USE_MOCK)
+        run_pipeline(
+            job_id,
+            source_files,
+            output_uploads,
+            on_status,
+            use_mock=USE_MOCK,
+            matcher=matcher,
+        )
     except Exception as exc:
         tb = traceback.format_exc()
         logger.error("Pipeline failed for job %s: %s\n%s", job_id, exc, tb)
@@ -133,9 +142,16 @@ def runpod_handler(event: dict) -> dict:
     source_files = event.get("source_files")
     output_uploads = event.get("output_uploads")
     callback_url = event.get("callback_url")
+    matcher = event.get("matcher", "auto")
 
     if not isinstance(job_id, str) or not re.fullmatch(r"job_[a-z0-9]+", job_id):
         return {"status": "rejected", "error": "job_id format is invalid"}
+    if not isinstance(matcher, str) or matcher.lower() not in _VALID_MATCHERS:
+        return {
+            "status": "rejected",
+            "error": f"matcher must be one of {sorted(_VALID_MATCHERS)}",
+        }
+    matcher = matcher.lower()
     env_checks = validate_pipeline_environment()
     logger.info(
         "Job %s env: %s",
@@ -157,12 +173,17 @@ def runpod_handler(event: dict) -> dict:
 
     thread = threading.Thread(
         target=process_job,
-        args=(job_id, source_files, output_uploads, callback_url),
+        args=(job_id, source_files, output_uploads, callback_url, matcher),
         daemon=True,
     )
     thread.start()
 
-    return {"job_id": job_id, "status": "accepted", "message": "Job accepted by GPU worker"}
+    return {
+        "job_id": job_id,
+        "status": "accepted",
+        "message": "Job accepted by GPU worker",
+        "matcher": matcher,
+    }
 
 
 class WorkerHTTPHandler(BaseHTTPRequestHandler):

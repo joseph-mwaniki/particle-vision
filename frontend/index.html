@@ -72,6 +72,36 @@
 
           <!-- TAB 2: Upload & Training Pipeline -->
           <div class="tab-pane" id="pane-train" style="display: none;">
+            <section class="panel matcher-panel">
+              <h2>Reconstruction Settings</h2>
+              <p class="panel-subtitle">
+                Choose how COLMAP matches features. The choice is sent with the job and used by the GPU worker.
+              </p>
+              <div class="matcher-options" role="radiogroup" aria-label="COLMAP matcher">
+                <label class="matcher-option">
+                  <input type="radio" name="colmap-matcher" value="auto" checked />
+                  <div>
+                    <strong>Auto</strong>
+                    <span>Exhaustive for short captures, sequential for long ones. Recommended.</span>
+                  </div>
+                </label>
+                <label class="matcher-option">
+                  <input type="radio" name="colmap-matcher" value="exhaustive" />
+                  <div>
+                    <strong>Exhaustive</strong>
+                    <span>Compares every frame pair. Highest accuracy, slower, more memory.</span>
+                  </div>
+                </label>
+                <label class="matcher-option">
+                  <input type="radio" name="colmap-matcher" value="sequential" />
+                  <div>
+                    <strong>Sequential</strong>
+                    <span>Compares neighboring frames. Faster for long video captures.</span>
+                  </div>
+                </label>
+              </div>
+            </section>
+
             <section class="panel upload-panel">
               <h2>1. Upload Video</h2>
               <p class="panel-subtitle">Upload a single video capture to run frame selection and reconstruction.</p>

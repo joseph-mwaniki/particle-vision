@@ -1,9 +1,17 @@
-export function validateTrainRequest(body: unknown): { jobId: string } | { error: string } {
+const VALID_MATCHERS = ["auto", "exhaustive", "sequential"] as const;
+type ColmapMatcher = (typeof VALID_MATCHERS)[number];
+
+function isValidMatcher(value: unknown): value is ColmapMatcher {
+  return typeof value === "string" &&
+    (VALID_MATCHERS as readonly string[]).includes(value);
+}
+
+export function validateTrainRequest(body: unknown): { jobId: string; matcher: ColmapMatcher } | { error: string } {
   if (!body || typeof body !== "object") {
     return { error: "Request body must be a JSON object" };
   }
 
-  const { jobId } = body as Record<string, unknown>;
+  const { jobId, matcher: rawMatcher } = body as Record<string, unknown>;
 
   if (typeof jobId !== "string" || jobId.trim().length === 0) {
     return { error: "jobId is required and must be a non-empty string" };
@@ -13,7 +21,12 @@ export function validateTrainRequest(body: unknown): { jobId: string } | { error
     return { error: "jobId format is invalid" };
   }
 
-  return { jobId };
+  const matcher = rawMatcher ?? "auto";
+  if (!isValidMatcher(matcher)) {
+    return { error: `matcher must be one of: ${VALID_MATCHERS.join(", ")}` };
+  }
+
+  return { jobId, matcher };
 }
 
 export function validateWorkerCallback(body: unknown): { valid: true } | { error: string } {

@@ -9,6 +9,8 @@ export type JobStatus =
   | "COMPLETED"
   | "FAILED";
 
+export type ColmapMatcher = "auto" | "exhaustive" | "sequential";
+
 export interface FrameStats {
   total: number;
   used: number;
@@ -21,6 +23,7 @@ export interface Job {
   id: string;
   status: JobStatus;
   progress: number;
+  matcher: ColmapMatcher;
   createdAt: Date;
   updatedAt: Date;
   imagesPath: string;
@@ -38,6 +41,7 @@ export interface Job {
 
 export interface WorkerRunRequest {
   job_id: string;
+  matcher: ColmapMatcher;
   source_files: Array<{ download_url: string; original_name: string }>;
   output_uploads: {
     splat: { key: string; url: string };

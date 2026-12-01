@@ -4,6 +4,7 @@ export interface Job {
   id: string;
   status: string;
   progress: number;
+  matcher?: "auto" | "exhaustive" | "sequential";
   createdAt: string;
   updatedAt: string;
   imagesPath: string;
@@ -193,11 +194,14 @@ export async function uploadZipFiles(
   return uploadVideoFiles(files, onProgress, onStage);
 }
 
-export async function startTraining(jobId: string): Promise<{ message: string; jobId: string }> {
+export async function startTraining(
+  jobId: string,
+  matcher: "auto" | "exhaustive" | "sequential" = "auto",
+): Promise<{ message: string; jobId: string; matcher: "auto" | "exhaustive" | "sequential" }> {
   const res = await fetch(`${API_BASE}/train`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jobId }),
+    body: JSON.stringify({ jobId, matcher }),
   });
 
   if (!res.ok) {

@@ -47,6 +47,8 @@ async function runMockWorker(request: WorkerRunRequest): Promise<WorkerRunRespon
 async function simulateMockPipeline(request: WorkerRunRequest): Promise<void> {
   const callbackUrl = request.callback_url;
   const jobId = request.job_id;
+  const matcher = request.matcher ?? "auto";
+  const effectiveMatcher = matcher === "auto" ? "exhaustive (auto)" : matcher;
 
   const sendCallback = async (payload: WorkerCallbackPayload) => {
     await fetch(callbackUrl, {
@@ -62,7 +64,7 @@ async function simulateMockPipeline(request: WorkerRunRequest): Promise<void> {
     job_id: jobId,
     status: "QUEUED",
     progress: 0,
-    log: "Job queued on mock GPU worker",
+    log: `Job queued on mock GPU worker (matcher=${matcher})`,
   });
 
   await delay(800);
@@ -78,7 +80,7 @@ async function simulateMockPipeline(request: WorkerRunRequest): Promise<void> {
     job_id: jobId,
     status: "PROCESSING_COLMAP",
     progress: 18,
-    log: "[COLMAP:match_features] Exhaustive feature matching",
+    log: `[COLMAP:match_features] ${effectiveMatcher} feature matching`,
   });
 
   await delay(1000);

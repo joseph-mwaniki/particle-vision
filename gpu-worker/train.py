@@ -87,6 +87,7 @@ def run_full_pipeline(
     source_files: list[dict[str, str]],
     output_uploads: dict[str, dict[str, str]],
     on_status: CallbackFn,
+    matcher: str = "auto",
 ) -> None:
     """
     Run the full reconstruction pipeline using COLMAP + gsplat.
@@ -181,12 +182,20 @@ def run_full_pipeline(
         f"— beginning feature extraction",
         19,
     )
+    on_status(
+        STAGE_COLMAP,
+        f"[COLMAP:init] Owner matcher preference: {matcher}",
+        19,
+    )
+
+    colmap_override = None if matcher == "auto" else matcher
 
     colmap_dir = run_colmap(
         selected_frames,
         work_dir / "colmap",
         on_log=on_colmap_log,
         on_progress=on_colmap_progress,
+        matcher_override=colmap_override,
     )
 
     # Temp staging under frame_selection is no longer needed after COLMAP has
@@ -238,9 +247,16 @@ def run_pipeline(
     output_uploads: dict[str, dict[str, str]],
     on_status: CallbackFn,
     use_mock: bool = False,
+    matcher: str = "auto",
 ) -> None:
     """Dispatch to placeholder or real pipeline."""
     if use_mock:
         run_placeholder_pipeline(job_id, on_status)
     else:
-        run_full_pipeline(job_id, source_files, output_uploads, on_status)
+        run_full_pipeline(
+            job_id,
+            source_files,
+            output_uploads,
+            on_status,
+            matcher=matcher,
+        )

@@ -1,7 +1,7 @@
 import { getJob, prisma, updateJob } from "../db";
 import { headObject, presignDownload, presignObjectUpload } from "./objectStorage";
 import { dispatchTrainingJob } from "./workerClient";
-import { Job, WorkerCallbackPayload } from "../types/job";
+import { Job, WorkerCallbackPayload, ColmapMatcher } from "../types/job";
 
 const BACKEND_PUBLIC_URL = process.env.BACKEND_PUBLIC_URL || "http://localhost:3001";
 const LOGS_MAX_BYTES = 32 * 1024;
@@ -31,7 +31,14 @@ function shouldPersistLog(job: Job, payload: WorkerCallbackPayload): boolean {
   return payload.status !== job.status;
 }
 
-export async function startTrainingJob(jobId: string): Promise<void> {
+export interface StartTrainingOptions {
+  matcher?: ColmapMatcher;
+}
+
+export async function startTrainingJob(
+  jobId: string,
+  options: StartTrainingOptions = {},
+): Promise<void> {
   const job = await getJob(jobId);
   if (!job) {
     throw new Error("Job not found");
@@ -40,6 +47,9 @@ export async function startTrainingJob(jobId: string): Promise<void> {
   if (job.status !== "PENDING" && job.status !== "FAILED") {
     throw new Error(`Job cannot be trained in status: ${job.status}`);
   }
+
+  const matcher: ColmapMatcher =
+    options.matcher ?? (job as Job & { matcher?: ColmapMatcher }).matcher ?? "auto";
 
   const callbackUrl = `${BACKEND_PUBLIC_URL}/internal/worker/callback`;
   if (!prisma || !job.uploadSessionId) {
@@ -73,7 +83,11 @@ export async function startTrainingJob(jobId: string): Promise<void> {
   await updateJob(jobId, {
     status: "QUEUED",
     progress: 0,
-    logs: appendCappedLog(job.logs, "Dispatching training request to GPU worker..."),
+    matcher,
+    logs: appendCappedLog(
+      job.logs,
+      `Dispatching training request to GPU worker (matcher=${matcher})...`,
+    ),
   });
   await dispatchTrainingJob({
     job_id: jobId,
@@ -83,6 +97,7 @@ export async function startTrainingJob(jobId: string): Promise<void> {
     })),
     output_uploads: outputUploads,
     callback_url: callbackUrl,
+    matcher,
   });
 }
 

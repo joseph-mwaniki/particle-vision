@@ -118,11 +118,11 @@ export async function uploadVideoFiles(files, onProgress, onStage) {
 export async function uploadZipFiles(files, onProgress, onStage) {
     return uploadVideoFiles(files, onProgress, onStage);
 }
-export async function startTraining(jobId) {
+export async function startTraining(jobId, matcher = "auto") {
     const res = await fetch(`${API_BASE}/train`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobId }),
+        body: JSON.stringify({ jobId, matcher }),
     });
     if (!res.ok) {
         const text = await res.text();

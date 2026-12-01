@@ -272,6 +272,38 @@ body.dark-theme {
   margin-top: 2px;
 }
 
+.matcher-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.matcher-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.matcher-option:has(input:checked) {
+  border-color: var(--accent-primary);
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.matcher-option div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.matcher-option span {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
 /* Filter Pills */
 .filter-pills {
   display: flex;

@@ -183,14 +183,18 @@ export async function getJob(id: string): Promise<Job | null> {
       const job = await prisma.job.findUnique({
         where: { id },
       });
-      if (job) return job as unknown as Job;
+      if (job) {
+        const normalized = job as unknown as Job;
+        return { ...normalized, matcher: normalized.matcher || "auto" };
+      }
     } catch (err) {
       handlePrismaError(err, "getJob");
     }
   }
 
   const jobs = readJsonFile<Job>(JSON_DB_PATH);
-  return jobs.find((j) => j.id === id) || null;
+  const job = jobs.find((j) => j.id === id) || null;
+  return job ? { ...job, matcher: job.matcher || "auto" } : null;
 }
 
 export async function getJobs(): Promise<Job[]> {
@@ -199,14 +203,19 @@ export async function getJobs(): Promise<Job[]> {
       const jobs = await prisma.job.findMany({
         orderBy: { createdAt: "desc" },
       });
-      return jobs as unknown as Job[];
+      return (jobs as unknown as Job[]).map((job) => ({
+        ...job,
+        matcher: job.matcher || "auto",
+      }));
     } catch (err) {
       handlePrismaError(err, "getJobs");
     }
   }
 
   const jobs = readJsonFile<Job>(JSON_DB_PATH);
-  return jobs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return jobs
+    .map((job) => ({ ...job, matcher: job.matcher || "auto" }))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 export function isValidJobStatus(status: string): status is JobStatus {

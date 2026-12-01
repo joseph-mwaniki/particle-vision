@@ -148,6 +148,13 @@ def run_colmap(
     )
     if matcher_override is not None:
         matcher = matcher_override.lower()
+        message = (
+            f"[COLMAP:init] Using owner-selected matcher: {matcher} "
+            f"(input_frames={input_count})"
+        )
+        logger.info(message)
+        if on_log:
+            on_log(message)
     elif automatic_exhaustive:
         matcher = "exhaustive"
         message = (

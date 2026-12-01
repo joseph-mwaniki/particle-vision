@@ -11,6 +11,7 @@ model Job {
   id                    String         @id @default(cuid())
   status                String
   progress              Float          @default(0.0)
+  matcher               String         @default("auto")
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
   imagesPath            String

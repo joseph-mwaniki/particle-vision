@@ -29,6 +29,15 @@ const btnUploadSelected = document.getElementById("btn-upload-selected");
 const jobsList = document.getElementById("jobs-list");
 const logsConsole = document.getElementById("logs-console");
 let selectedVideoFiles = [];
+function getSelectedMatcher() {
+    const el = document.querySelector('input[name="colmap-matcher"]:checked');
+    return el?.value ?? "auto";
+}
+function setMatcherControlsDisabled(disabled) {
+    document
+        .querySelectorAll('input[name="colmap-matcher"]')
+        .forEach((el) => { el.disabled = disabled; });
+}
 // DOM Elements - Viewer & Actions
 const activeSceneTitle = document.getElementById("active-scene-title");
 const activeSceneId = document.getElementById("active-scene-id");
@@ -680,6 +689,7 @@ async function selectJob(jobId) {
     updateLogsView(job);
     updateStepper(job);
     if (job.status === "PENDING" || job.status === "FAILED") {
+        setMatcherControlsDisabled(false);
         btnTrain.style.display = "inline-flex";
         btnTrain.onclick = () => handleTrain(jobId);
     }
@@ -708,13 +718,15 @@ async function handleTrain(jobId) {
     try {
         btnTrain.disabled = true;
         btnTrain.textContent = "Starting...";
-        await startTraining(jobId);
+        setMatcherControlsDisabled(true);
+        await startTraining(jobId, getSelectedMatcher());
         await loadJobs();
         selectJob(jobId);
     }
     catch (e) {
         const msg = e instanceof Error ? e.message : "Training failed";
         alert(msg);
+        setMatcherControlsDisabled(false);
     }
     finally {
         btnTrain.disabled = false;
@@ -790,6 +802,7 @@ async function uploadFiles(files) {
         uploadProgressFill.style.width = "0%";
         selectedVideoFiles = [];
         renderSelectedFiles();
+        setMatcherControlsDisabled(false);
         await loadJobs();
         selectJob(job.id);
     }

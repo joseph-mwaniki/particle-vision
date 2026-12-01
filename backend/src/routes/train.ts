@@ -1,5 +1,5 @@
 import { Router, Request, Response } from "express";
-import { getJob } from "../db";
+import { getJob, updateJob } from "../db";
 import { startTrainingJob } from "../services/jobManager";
 import { validateTrainRequest } from "../validation/schemas";
 
@@ -24,13 +24,16 @@ export function createTrainRouter(): Router {
         });
       }
 
-      startTrainingJob(validation.jobId).catch((err) => {
+      await updateJob(validation.jobId, { matcher: validation.matcher });
+
+      startTrainingJob(validation.jobId, { matcher: validation.matcher }).catch((err) => {
         console.error(`Training dispatch failed for ${validation.jobId}:`, err);
       });
 
       res.status(202).json({
         message: "Training request accepted",
         jobId: validation.jobId,
+        matcher: validation.matcher,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Training request failed";

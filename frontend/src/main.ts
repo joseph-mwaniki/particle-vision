@@ -49,6 +49,20 @@ const jobsList = document.getElementById("jobs-list")!;
 const logsConsole = document.getElementById("logs-console")!;
 
 let selectedVideoFiles: File[] = [];
+type ColmapMatcher = "auto" | "exhaustive" | "sequential";
+
+function getSelectedMatcher(): ColmapMatcher {
+  const el = document.querySelector<HTMLInputElement>(
+    'input[name="colmap-matcher"]:checked',
+  );
+  return (el?.value as ColmapMatcher) ?? "auto";
+}
+
+function setMatcherControlsDisabled(disabled: boolean): void {
+  document
+    .querySelectorAll<HTMLInputElement>('input[name="colmap-matcher"]')
+    .forEach((el) => { el.disabled = disabled; });
+}
 
 // DOM Elements - Viewer & Actions
 const activeSceneTitle = document.getElementById("active-scene-title")!;
@@ -761,6 +775,7 @@ async function selectJob(jobId: string): Promise<void> {
   updateStepper(job);
 
   if (job.status === "PENDING" || job.status === "FAILED") {
+    setMatcherControlsDisabled(false);
     btnTrain.style.display = "inline-flex";
     btnTrain.onclick = () => handleTrain(jobId);
   }
@@ -789,12 +804,14 @@ async function handleTrain(jobId: string): Promise<void> {
   try {
     btnTrain.disabled = true;
     btnTrain.textContent = "Starting...";
-    await startTraining(jobId);
+    setMatcherControlsDisabled(true);
+    await startTraining(jobId, getSelectedMatcher());
     await loadJobs();
     selectJob(jobId);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Training failed";
     alert(msg);
+    setMatcherControlsDisabled(false);
   } finally {
     btnTrain.disabled = false;
     btnTrain.textContent = "Start Training";
@@ -872,6 +889,7 @@ async function uploadFiles(files: File[]): Promise<void> {
     uploadProgressFill.style.width = "0%";
     selectedVideoFiles = [];
     renderSelectedFiles();
+    setMatcherControlsDisabled(false);
     await loadJobs();
     selectJob(job.id);
   } catch (e: unknown) {
