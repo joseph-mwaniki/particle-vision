@@ -1,3 +1,5 @@
+import { createVideoUpload } from "./multipartUpload";
+export { cancelSavedVideoUpload, createVideoUpload, getSavedVideoUploads, resumeVideoUpload, } from "./multipartUpload";
 const API_BASE = import.meta.env.VITE_API_BASE || "/api";
 export async function checkHealth() {
     try {
@@ -22,98 +24,15 @@ export async function getJob(id) {
         throw new Error(`Failed to get job: ${res.status}`);
     return res.json();
 }
-function uploadPart(url, body, onProgress) {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("PUT", url);
-        xhr.onload = () => {
-            if (xhr.status < 200 || xhr.status >= 300) {
-                reject(new Error(`Object storage part upload failed: ${xhr.status}`));
-                return;
-            }
-            const etag = xhr.getResponseHeader("ETag");
-            if (!etag) {
-                reject(new Error("Object storage did not expose the ETag header. Check the bucket CORS configuration."));
-                return;
-            }
-            resolve(etag);
-        };
-        xhr.onerror = () => reject(new Error("Network error during object storage upload"));
-        xhr.upload.onprogress = (event) => {
-            if (event.lengthComputable)
-                onProgress(event.loaded);
-        };
-        xhr.send(body);
-    });
-}
 export async function uploadVideoFiles(files, onProgress, onStage) {
-    const sessionResponse = await fetch(`${API_BASE}/upload-session`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ originalFileName: files[0]?.name || "capture.mp4" }),
+    if (files.length !== 1) {
+        throw new Error("Upload one video per processing job");
+    }
+    const upload = createVideoUpload(files[0], {
+        onProgress: (progress) => onProgress?.(progress.percent),
+        onStage,
     });
-    if (!sessionResponse.ok)
-        throw new Error(await sessionResponse.text());
-    const session = await sessionResponse.json();
-    const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
-    let uploadedBytes = 0;
-    try {
-        for (const file of files) {
-            const isVideoFile = /\.(mp4|mov|m4v|mkv|avi|webm|wmv|ts)$/i.test(file.name);
-            if (!isVideoFile)
-                throw new Error(`${file.name} is not a supported video file`);
-            onStage?.(`Uploading ${file.name}`);
-            const initResponse = await fetch(`${API_BASE}/upload-session/${session.id}/file`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ originalName: file.name, size: file.size }),
-            });
-            if (!initResponse.ok)
-                throw new Error(await initResponse.text());
-            const upload = await initResponse.json();
-            const parts = [];
-            for (let partNumber = 1; partNumber <= upload.totalParts; partNumber += 1) {
-                const start = (partNumber - 1) * upload.partSize;
-                const end = Math.min(start + upload.partSize, file.size);
-                let partLoaded = 0;
-                const etag = await uploadPart(upload.urls[partNumber - 1], file.slice(start, end), (loaded) => {
-                    uploadedBytes += loaded - partLoaded;
-                    partLoaded = loaded;
-                    onProgress?.((uploadedBytes / totalBytes) * 100);
-                });
-                uploadedBytes += (end - start) - partLoaded;
-                onProgress?.((uploadedBytes / totalBytes) * 100);
-                parts.push({ PartNumber: partNumber, ETag: etag });
-            }
-            const completeResponse = await fetch(`${API_BASE}/upload-session/${session.id}/file/${upload.fileId}/complete`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ parts }),
-            });
-            if (!completeResponse.ok)
-                throw new Error(await completeResponse.text());
-        }
-        onStage?.("Finalizing upload...");
-        const completeResponse = await fetch(`${API_BASE}/upload-session/${session.id}/complete`, { method: "POST" });
-        if (!completeResponse.ok)
-            throw new Error(await completeResponse.text());
-        for (;;) {
-            const statusResponse = await fetch(`${API_BASE}/upload-session/${session.id}`);
-            if (!statusResponse.ok)
-                throw new Error(await statusResponse.text());
-            const status = await statusResponse.json();
-            onStage?.(status.status === "ASSEMBLED" ? "Upload complete. Ready to start training." : "Finalizing upload...");
-            if (status.status === "FAILED")
-                throw new Error("Upload assembly failed. Check the backend logs for details.");
-            if (status.status === "ASSEMBLED" && status.job)
-                return status.job;
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-        }
-    }
-    catch (error) {
-        await fetch(`${API_BASE}/upload-session/${session.id}/abort`, { method: "POST" }).catch(() => undefined);
-        throw error;
-    }
+    return upload.promise;
 }
 export async function uploadZipFiles(files, onProgress, onStage) {
     return uploadVideoFiles(files, onProgress, onStage);

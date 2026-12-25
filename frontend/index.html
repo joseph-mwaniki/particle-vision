@@ -112,6 +112,20 @@
                 <input type="file" id="file-input" accept="video/*,.mp4,.mov,.m4v,.mkv,.avi,.webm,.wmv,.ts" style="display: none" />
               </div>
               <div class="selected-files" id="selected-files" aria-live="polite" hidden></div>
+              <div class="upload-recovery" id="upload-recovery" aria-live="polite" hidden></div>
+              <label class="upload-concurrency-label" for="upload-concurrency">
+                Concurrent parts
+                <select id="upload-concurrency">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4" selected>4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                  <option value="7">7</option>
+                  <option value="8">8</option>
+                </select>
+              </label>
               <button type="button" class="btn btn-primary upload-selected-btn" id="btn-upload-selected" disabled>
                 Upload video
               </button>
@@ -119,7 +133,13 @@
                 <div class="progress-bar-wrapper">
                   <div class="progress-bar-fill" id="upload-progress-fill" style="width: 0%"></div>
                 </div>
-                <span class="progress-text" id="upload-progress-text">Uploading: 0%</span>
+                <span class="progress-text" id="upload-progress-text">Uploading: 0 B / 0 B</span>
+                <div class="upload-part-progress" id="upload-part-progress" aria-live="polite"></div>
+                <div class="upload-actions">
+                  <button type="button" class="btn btn-sm btn-secondary" id="btn-pause-upload">Pause</button>
+                  <button type="button" class="btn btn-sm btn-secondary" id="btn-resume-upload" hidden>Resume</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-cancel-upload">Cancel upload</button>
+                </div>
               </div>
             </section>
 

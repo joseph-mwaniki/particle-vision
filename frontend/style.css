@@ -605,8 +605,54 @@ body.dark-theme {
   white-space: nowrap;
 }
 
+.upload-recovery {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.78rem;
+}
+
+.upload-recovery-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.upload-recovery-actions,
+.upload-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.upload-concurrency-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.upload-concurrency-label select {
+  padding: 5px 8px;
+  color: var(--text-primary);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
 .upload-selected-btn {
   width: 100%;
+  margin-top: 12px;
+}
+
+.upload-progress-container {
   margin-top: 12px;
 }
 
@@ -631,6 +677,22 @@ body.dark-theme {
   display: block;
   margin-top: 4px;
   text-align: right;
+}
+
+.upload-part-progress {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 10px;
+  max-height: 92px;
+  margin-top: 6px;
+  overflow-y: auto;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.upload-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 
 /* Jobs List & Card */

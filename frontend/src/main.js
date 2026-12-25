@@ -1,4 +1,4 @@
-import { checkHealth, listJobs, uploadVideoFiles, startTraining, assetUrl, listSplats, getSplat, createSplat, publishSplat, deleteSplat, uploadJobArtifact, uploadSplatArtifact, } from "./api";
+import { checkHealth, listJobs, createVideoUpload, resumeVideoUpload, getSavedVideoUploads, cancelSavedVideoUpload, startTraining, assetUrl, listSplats, getSplat, createSplat, publishSplat, deleteSplat, uploadJobArtifact, uploadSplatArtifact, } from "./api";
 import { SplatViewer } from "./viewer/viewer";
 import { PipelineStepper } from "./components/Stepper";
 // DOM Elements - Navigation & UI
@@ -24,11 +24,20 @@ const fileInput = document.getElementById("file-input");
 const uploadProgressContainer = document.getElementById("upload-progress-container");
 const uploadProgressFill = document.getElementById("upload-progress-fill");
 const uploadProgressText = document.getElementById("upload-progress-text");
+const uploadPartProgress = document.getElementById("upload-part-progress");
 const selectedFilesElement = document.getElementById("selected-files");
+const uploadRecoveryElement = document.getElementById("upload-recovery");
 const btnUploadSelected = document.getElementById("btn-upload-selected");
+const uploadConcurrency = document.getElementById("upload-concurrency");
+const btnPauseUpload = document.getElementById("btn-pause-upload");
+const btnResumeUpload = document.getElementById("btn-resume-upload");
+const btnCancelUpload = document.getElementById("btn-cancel-upload");
 const jobsList = document.getElementById("jobs-list");
 const logsConsole = document.getElementById("logs-console");
 let selectedVideoFiles = [];
+let pendingResume = null;
+let activeUpload = null;
+const uploadPartRows = new Map();
 function getSelectedMatcher() {
     const el = document.querySelector('input[name="colmap-matcher"]:checked');
     return el?.value ?? "auto";
@@ -744,12 +753,41 @@ dropZone.addEventListener("drop", (e) => {
         addFiles(Array.from(e.dataTransfer.files));
 });
 fileInput.addEventListener("change", () => {
-    if (fileInput.files?.length)
-        addFiles(Array.from(fileInput.files));
+    const selected = Array.from(fileInput.files || []);
     fileInput.value = "";
+    if (!selected.length) {
+        pendingResume = null;
+        return;
+    }
+    if (pendingResume) {
+        const saved = pendingResume;
+        pendingResume = null;
+        if (selected.length !== 1) {
+            alert("Select the original video file to resume this upload.");
+            return;
+        }
+        void runVideoUpload(selected[0], saved);
+        return;
+    }
+    addFiles(selected);
 });
 btnUploadSelected.addEventListener("click", () => uploadFiles(selectedVideoFiles));
+btnPauseUpload.addEventListener("click", () => {
+    activeUpload?.pause();
+    btnPauseUpload.hidden = true;
+    btnResumeUpload.hidden = false;
+});
+btnResumeUpload.addEventListener("click", () => {
+    activeUpload?.resume();
+    btnPauseUpload.hidden = false;
+    btnResumeUpload.hidden = true;
+});
+btnCancelUpload.addEventListener("click", () => activeUpload?.cancel());
 function addFiles(files) {
+    if (files.length !== 1) {
+        alert("Select one video file per processing job.");
+        return;
+    }
     const videoFiles = files.filter((file) => /\.(mp4|mov|m4v|mkv|avi|webm|wmv|ts)$/i.test(file.name));
     if (videoFiles.length !== files.length)
         alert("Only video files can be added.");
@@ -784,34 +822,142 @@ function renderSelectedFiles() {
         selectedFilesElement.appendChild(row);
     });
 }
+function formatUploadSize(bytes) {
+    if (bytes >= 1024 ** 3)
+        return `${(bytes / 1024 ** 3).toFixed(2)} GiB`;
+    if (bytes >= 1024 ** 2)
+        return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
+    return `${(bytes / 1024).toFixed(1)} KiB`;
+}
+async function refreshUploadRecovery() {
+    try {
+        const uploads = await getSavedVideoUploads();
+        uploadRecoveryElement.replaceChildren();
+        uploadRecoveryElement.hidden = uploads.length === 0;
+        if (!uploads.length)
+            return;
+        const heading = document.createElement("strong");
+        heading.textContent = "Uploads available to resume";
+        uploadRecoveryElement.appendChild(heading);
+        for (const upload of uploads) {
+            const row = document.createElement("div");
+            row.className = "upload-recovery-entry";
+            const details = document.createElement("span");
+            details.textContent = `${upload.originalName} · ${formatUploadSize(upload.size)}`;
+            const actions = document.createElement("div");
+            actions.className = "upload-recovery-actions";
+            const resumeButton = document.createElement("button");
+            resumeButton.type = "button";
+            resumeButton.className = "btn btn-sm btn-secondary";
+            resumeButton.textContent = "Reselect to resume";
+            resumeButton.addEventListener("click", () => {
+                pendingResume = upload;
+                fileInput.click();
+            });
+            const cancelButton = document.createElement("button");
+            cancelButton.type = "button";
+            cancelButton.className = "btn btn-sm btn-ghost";
+            cancelButton.textContent = "Discard";
+            cancelButton.addEventListener("click", async () => {
+                cancelButton.disabled = true;
+                try {
+                    await cancelSavedVideoUpload(upload.sessionId);
+                    await refreshUploadRecovery();
+                }
+                catch (error) {
+                    alert(error instanceof Error ? error.message : "Could not cancel saved upload");
+                    cancelButton.disabled = false;
+                }
+            });
+            actions.append(resumeButton, cancelButton);
+            row.append(details, actions);
+            uploadRecoveryElement.appendChild(row);
+        }
+    }
+    catch (error) {
+        uploadRecoveryElement.hidden = false;
+        uploadRecoveryElement.textContent = error instanceof Error
+            ? `Could not read saved uploads: ${error.message}`
+            : "Could not read saved uploads";
+    }
+}
+function onUploadPartProgress(progress) {
+    let row = uploadPartRows.get(progress.partNumber);
+    if (!row) {
+        row = document.createElement("span");
+        uploadPartRows.set(progress.partNumber, row);
+        uploadPartProgress.appendChild(row);
+    }
+    const percent = progress.total ? Math.floor((progress.loaded / progress.total) * 100) : 0;
+    const label = progress.state === "uploaded"
+        ? "uploaded"
+        : progress.state === "uploading"
+            ? `${percent}%`
+            : progress.state === "retrying"
+                ? "retrying"
+                : "waiting";
+    row.textContent = `Part ${progress.partNumber}/${progress.totalParts}: ${label}`;
+}
 async function uploadFiles(files) {
-    if (!files.length || files.some((file) => !/\.(mp4|mov|m4v|mkv|avi|webm|wmv|ts)$/i.test(file.name))) {
-        alert("Please upload a supported video file for reconstruction.");
+    if (files.length !== 1 || !/\.(mp4|mov|m4v|mkv|avi|webm|wmv|ts)$/i.test(files[0]?.name || "")) {
+        alert("Please upload one supported video file for reconstruction.");
         return;
     }
+    await runVideoUpload(files[0]);
+}
+async function runVideoUpload(file, saved) {
     uploadProgressContainer.style.display = "block";
+    uploadPartProgress.replaceChildren();
+    uploadPartRows.clear();
+    btnPauseUpload.hidden = false;
+    btnResumeUpload.hidden = true;
     btnUploadSelected.disabled = true;
+    const concurrency = Number(uploadConcurrency.value);
+    const callbacks = {
+        concurrency,
+        onProgress: (progress) => {
+            uploadProgressFill.style.width = `${progress.percent}%`;
+            uploadProgressText.textContent =
+                `${formatUploadSize(progress.loaded)} / ${formatUploadSize(progress.total)} (${progress.percent.toFixed(0)}%)`;
+        },
+        onPartProgress: onUploadPartProgress,
+        onStage: (stage) => {
+            if (stage === "Upload paused") {
+                uploadProgressText.textContent = `Paused · ${file.name}`;
+            }
+            else {
+                uploadProgressText.textContent = stage;
+            }
+        },
+    };
+    const handle = saved
+        ? resumeVideoUpload(file, saved, callbacks)
+        : createVideoUpload(file, callbacks);
+    activeUpload = handle;
     try {
-        const job = await uploadVideoFiles(files, (pct) => {
-            uploadProgressFill.style.width = `${pct}%`;
-            uploadProgressText.textContent = `Uploading: ${pct.toFixed(0)}%`;
-        }, (stage) => {
-            uploadProgressText.textContent = stage;
-        });
+        const job = await handle.promise;
         uploadProgressContainer.style.display = "none";
         uploadProgressFill.style.width = "0%";
         selectedVideoFiles = [];
         renderSelectedFiles();
         setMatcherControlsDisabled(false);
+        await refreshUploadRecovery();
         await loadJobs();
         selectJob(job.id);
     }
     catch (e) {
         uploadProgressContainer.style.display = "none";
         const msg = e instanceof Error ? e.message : "Upload failed";
-        alert(msg);
+        if (msg !== "Upload cancelled")
+            alert(msg);
+        await refreshUploadRecovery();
+    }
+    finally {
+        activeUpload = null;
+        btnUploadSelected.disabled = selectedVideoFiles.length === 0;
     }
 }
+void refreshUploadRecovery();
 btnLoadSample.addEventListener("click", async () => {
     const v = initViewer();
     activeSplat = null;
