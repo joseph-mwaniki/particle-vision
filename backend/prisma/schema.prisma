@@ -52,6 +52,8 @@ model UploadFile {
   originalName   String
   objectKey      String        @unique
   size           BigInt
+  contentType    String        @default("application/octet-stream")
+  fingerprint    String        @default("")
   multipartId    String
   partSize       Int
   totalParts     Int

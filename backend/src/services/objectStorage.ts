@@ -5,6 +5,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListPartsCommand,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -55,6 +56,53 @@ export async function createMultipartUpload(key: string, contentType = "applicat
   }));
   if (!result.UploadId) throw new Error("Object storage did not return a multipart upload ID");
   return result.UploadId;
+}
+
+export interface StoredMultipartPart {
+  PartNumber: number;
+  ETag: string;
+  Size: number;
+}
+
+export async function listMultipartParts(key: string, uploadId: string): Promise<StoredMultipartPart[]> {
+  const storage = requireStorage();
+  const parts: StoredMultipartPart[] = [];
+  let partNumberMarker: string | undefined;
+
+  do {
+    const result = await storage.client.send(new ListPartsCommand({
+      Bucket: storage.bucket,
+      Key: key,
+      UploadId: uploadId,
+      PartNumberMarker: partNumberMarker,
+      MaxParts: 1000,
+    }));
+
+    for (const part of result.Parts || []) {
+      if (part.PartNumber === undefined || !part.ETag || part.Size === undefined) {
+        throw new Error("Object storage returned incomplete multipart part metadata");
+      }
+      parts.push({
+        PartNumber: part.PartNumber,
+        ETag: part.ETag,
+        Size: part.Size,
+      });
+    }
+
+    if (!result.IsTruncated) break;
+    const nextMarker = Number(result.NextPartNumberMarker);
+    const currentMarker = Number(partNumberMarker || "0");
+    if (
+      result.NextPartNumberMarker === undefined ||
+      !Number.isSafeInteger(nextMarker) ||
+      nextMarker <= currentMarker
+    ) {
+      throw new Error("Object storage returned an invalid multipart part marker");
+    }
+    partNumberMarker = result.NextPartNumberMarker;
+  } while (true);
+
+  return parts.sort((a, b) => a.PartNumber - b.PartNumber);
 }
 
 export async function presignUploadPart(key: string, uploadId: string, partNumber: number) {
