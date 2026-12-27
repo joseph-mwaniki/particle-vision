@@ -123,7 +123,7 @@ RUN find / -name "cudss-config.cmake" 2>/dev/null | head -5
 # ------------------------------------------------------------
 # Build Ceres Solver from master (includes cuDSS support)
 # ------------------------------------------------------------
-RUN git clone --depth 1 \
+RUN git clone --recurse-submodules --depth 1 \
     https://github.com/ceres-solver/ceres-solver.git \
     /tmp/ceres
 
@@ -132,7 +132,8 @@ WORKDIR /tmp/ceres/build
 RUN cmake .. \
     -GNinja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DUSE_CUDA=ON \
+    -DWITH_CUDA=ON \
+    -DWITH_CUDSS=ON \
     -Dcudss_DIR=/usr/lib/x86_64-linux-gnu/libcudss/13/cmake/cudss \
     -DCMAKE_INSTALL_PREFIX=/usr/local
 
