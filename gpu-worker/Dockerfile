@@ -13,7 +13,6 @@ ARG TORCH_CUDA_VARIANT=cu130
 
 WORKDIR /workspace
 
-#ENV VERBOSE=1
 ENV DEBUG=0
 ENV PYTHONUNBUFFERED=1
 
@@ -27,12 +26,11 @@ ENV PATH=/usr/local/cuda/bin:${PATH}
 RUN nvcc --version
 
 # ------------------------------------------------------------
-# System dependencies
+# System dependencies (removed libceres-dev)
 # ------------------------------------------------------------
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=Africa/Nairobi
-
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
@@ -40,6 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ninja-build \
     git \
     curl \
+    wget \
     pkg-config \
     python3.10 \
     python3.10-dev \
@@ -66,7 +65,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qtbase5-dev \
     libqt5svg5-dev \
     libcgal-dev \
-    libceres-dev \
     libsuitesparse-dev \
     libcurl4-openssl-dev \
     libssl-dev \
@@ -82,9 +80,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # ------------------------------------------------------------
 # Verify OpenCV development files
 # ------------------------------------------------------------
-# OpenImageIO's CMake target expects this directory.
-# Fail early if the system OpenCV development package did not
-# install correctly.
 
 RUN test -d /usr/include/opencv4 \
     && test -f /usr/include/opencv4/opencv2/core.hpp \
@@ -97,7 +92,7 @@ RUN test -d /usr/include/opencv4 \
 RUN python3.10 -m pip install --no-cache-dir --upgrade pip cmake
 
 # ------------------------------------------------------------
-# CUDA compiler compatibility for Ubuntu 22.04
+# CUDA compiler compatibility
 # ------------------------------------------------------------
 
 ENV CC=/usr/bin/gcc-12
@@ -111,8 +106,50 @@ RUN test -x /usr/bin/gcc-12 && \
     nvcc --version
 
 # ------------------------------------------------------------
-# Build COLMAP with CUDA support
+# Install cuDSS (CUDA 13 compatible)
 # ------------------------------------------------------------
+# cuDSS 0.7.0+ supports CUDA 13 [citation:2].
+# apt source from NVIDIA official repository [citation:4].
+
+RUN wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb \
+    && dpkg -i cuda-keyring_1.1-1_all.deb \
+    && apt-get update \
+    && apt-get install -y cudss \
+    && rm -rf /var/lib/apt/lists/*
+
+# Verify cuDSS installation and locate CMake config
+RUN find / -name "cudss-config.cmake" 2>/dev/null | head -5
+
+# ------------------------------------------------------------
+# Build Ceres Solver 2.3.0 with CUDA + cuDSS
+# ------------------------------------------------------------
+# Ceres 2.3.0 is the minimum version supporting cuDSS [citation:9].
+# Use WITH_CUDA=ON and WITH_CUDSS=ON (or let find_package handle it).
+# cudss_DIR points to the cuDSS CMake config directory [citation:8].
+
+RUN git clone --branch 2.3.0 --depth 1 \
+    https://github.com/ceres-solver/ceres-solver.git \
+    /tmp/ceres
+
+WORKDIR /tmp/ceres/build
+
+RUN cmake .. \
+    -GNinja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DUSE_CUDA=ON \
+    -Dcudss_DIR=/usr/lib/x86_64-linux-gnu/libcudss/13/cmake/cudss \
+    -DCMAKE_INSTALL_PREFIX=/usr/local
+
+RUN ninja -j"$(nproc)"
+RUN ninja install
+
+WORKDIR /workspace
+RUN rm -rf /tmp/ceres
+
+# ------------------------------------------------------------
+# Build COLMAP with CUDA support (links newly compiled Ceres)
+# ------------------------------------------------------------
+# Explicitly point Ceres_DIR to /usr/local to avoid picking up system Ceres.
 
 RUN git clone \
     --branch 4.2.1 \
@@ -127,30 +164,24 @@ RUN cmake .. \
     -DCMAKE_BUILD_TYPE=Release \
     -DCUDA_ENABLED=ON \
     -DCMAKE_CUDA_ARCHITECTURES="80;86;89;90" \
+    -DCeres_DIR=/usr/local/lib/cmake/Ceres \
     -DCOLMAP_HASH_MAP_BACKEND=STD \
     -DFETCH_ONNX=OFF \
     -DONNX_ENABLED=OFF \
     -DCMAKE_INSTALL_PREFIX=/usr/local
 
 RUN ninja -j"$(nproc)"
-
 RUN ninja install
 
-# Make sure the CUDA-enabled COLMAP binary is the one we use.
 RUN which colmap && colmap -h
 
-# Verify that the COLMAP binary can see CUDA-related libraries.
-RUN ldd "$(which colmap)" | grep -E "cuda|cudart|curand|cublas" || true
-
 WORKDIR /workspace
-
 RUN rm -rf /tmp/colmap
 
 # ------------------------------------------------------------
 # Python
 # ------------------------------------------------------------
 
-# PyTorch stack is selectable for CUDA runtime A/B builds.
 RUN python3.10 -m pip install \
     torch==${TORCH_VERSION} \
     ${TORCHVISION_SPEC} \
@@ -230,12 +261,9 @@ ENV PORT=8080
 ENV WORK_DIR=/workspace/data
 ENV GSPLAT_REPO_PATH=/workspace/gsplat
 ENV PYTHONPATH=/workspace/gsplat
-# Clear LD_LIBRARY_PATH so PyTorch uses its bundled cuBLAS instead of the system CUDA
 ENV LD_LIBRARY_PATH=""
 ENV USE_MOCK=false
 ENV QT_QPA_PLATFORM=offscreen
-
-# Explicitly request CUDA for COLMAP.
 ENV COLMAP_USE_GPU=1
 
 EXPOSE 8080
