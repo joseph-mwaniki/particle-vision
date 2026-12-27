@@ -115,7 +115,7 @@ RUN test -x /usr/bin/gcc-12 && \
 # ------------------------------------------------------------
 
 RUN git clone \
-    --branch 4.2.0 \
+    --branch 4.2.1 \
     --depth 1 \
     https://github.com/colmap/colmap.git \
     /tmp/colmap
