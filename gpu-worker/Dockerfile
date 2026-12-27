@@ -121,13 +121,9 @@ RUN wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86
 RUN find / -name "cudss-config.cmake" 2>/dev/null | head -5
 
 # ------------------------------------------------------------
-# Build Ceres Solver 2.3.0 with CUDA + cuDSS
+# Build Ceres Solver from master (includes cuDSS support)
 # ------------------------------------------------------------
-# Ceres 2.3.0 is the minimum version supporting cuDSS [citation:9].
-# Use WITH_CUDA=ON and WITH_CUDSS=ON (or let find_package handle it).
-# cudss_DIR points to the cuDSS CMake config directory [citation:8].
-
-RUN git clone --branch 2.3.0 --depth 1 \
+RUN git clone --depth 1 \
     https://github.com/ceres-solver/ceres-solver.git \
     /tmp/ceres
 
