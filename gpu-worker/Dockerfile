@@ -138,7 +138,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install CUDA 12 cublas runtime so libcublasLt.so.12 is resolvable.
 # ------------------------------------------------------------
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcublas12 \
+    libcublas12-cuda-12 \
     && rm -rf /var/lib/apt/lists/* \
     && ldconfig \
     && (ldconfig -p | grep "libcublasLt.so.12" || true)
