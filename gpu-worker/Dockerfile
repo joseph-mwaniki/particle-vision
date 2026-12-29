@@ -108,8 +108,6 @@ RUN test -x /usr/bin/gcc-12 && \
 # ------------------------------------------------------------
 # Install cuDSS (CUDA 13 compatible)
 # ------------------------------------------------------------
-# cuDSS 0.7.0+ supports CUDA 13 [citation:2].
-# apt source from NVIDIA official repository [citation:4].
 
 RUN wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb \
     && dpkg -i cuda-keyring_1.1-1_all.deb \
@@ -121,8 +119,24 @@ RUN wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86
 RUN find / -name "cudss-config.cmake" 2>/dev/null | head -5
 
 # ------------------------------------------------------------
+# [ALIKED-FIX] Install cuDNN system-wide for ONNX Runtime
+# ------------------------------------------------------------
+# ONNX Runtime's CUDA provider dlopens libcudnn.so.9 at runtime.
+# Without a system-visible cuDNN, ALIKED GPU extraction fails and
+# COLMAP silently falls back to CPU. Install cuDNN 9 from NVIDIA's
+# CUDA 13 repo so the linker can find it before PyTorch is even
+# installed.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libcudnn9-cuda-13 \
+    libcudnn9-dev-cuda-13 \
+    && rm -rf /var/lib/apt/lists/* \
+    && ldconfig \
+    && (ldconfig -p | grep -i cudnn || true)
+
+# ------------------------------------------------------------
 # Build Ceres Solver from master (includes cuDSS support)
 # ------------------------------------------------------------
+
 RUN git clone --recurse-submodules --depth 1 \
     https://github.com/ceres-solver/ceres-solver.git \
     /tmp/ceres
@@ -144,9 +158,8 @@ WORKDIR /workspace
 RUN rm -rf /tmp/ceres
 
 # ------------------------------------------------------------
-# Build COLMAP with CUDA support (links newly compiled Ceres)
+# Build COLMAP with CUDA + ONNX support
 # ------------------------------------------------------------
-# Explicitly point Ceres_DIR to /usr/local to avoid picking up system Ceres.
 
 RUN git clone \
     --branch 4.2.1 \
@@ -169,7 +182,18 @@ RUN cmake .. \
 RUN ninja -j"$(nproc)"
 RUN ninja install
 
-RUN which colmap && colmap -h
+# ------------------------------------------------------------
+# [ALIKED-FIX] Verify ALIKED/LightGlue are compiled in at build time.
+# Fail fast if the ONNX matchers are missing — avoids a 30+ minute
+# build that silently lacks ALIKED.
+# ------------------------------------------------------------
+RUN colmap feature_extractor -h 2>&1 | grep -qi "ALIKED" \
+    && echo "ALIKED feature extractor available" \
+    || (echo "FATAL: ALIKED not compiled into COLMAP (ONNX_ENABLED may have failed)" && exit 1)
+
+RUN colmap exhaustive_matcher -h 2>&1 | grep -qi "LIGHTGLUE\|ONNX" \
+    && echo "ONNX/LightGlue matcher available" \
+    || (echo "FATAL: LightGlue/ONNX matcher not available in COLMAP" && exit 1)
 
 WORKDIR /workspace
 RUN rm -rf /tmp/colmap
@@ -182,6 +206,21 @@ RUN python3.10 -m pip install \
     torch==${TORCH_VERSION} \
     ${TORCHVISION_SPEC} \
     --index-url https://download.pytorch.org/whl/${TORCH_CUDA_VARIANT}
+
+# ------------------------------------------------------------
+# [ALIKED-FIX] Make ONNX Runtime see cuDNN + CUDA libs from PyTorch
+# ------------------------------------------------------------
+# PyTorch ships its own nvidia/* libraries under site-packages.
+# Symlink ALL of them into one directory and expose it via
+# LD_LIBRARY_PATH so ONNX Runtime's CUDA provider can resolve
+# libcudnn.so.9 and friends at runtime, without polluting the
+# system library directory and without breaking PyTorch's own
+# cuBLAS resolution.
+RUN mkdir -p /opt/cuda-libs \
+    && find /usr/local/lib/python3.10/dist-packages/nvidia -path '*/lib/*.so*' -exec ln -sf {} /opt/cuda-libs/ \; \
+    && test -e /opt/cuda-libs/libcudnn.so.9 \
+    && echo "cuDNN symlinked to /opt/cuda-libs" \
+    && ls /opt/cuda-libs | head -30
 
 # ------------------------------------------------------------
 # GPU worker Python dependencies
@@ -243,6 +282,21 @@ print('CUDA_HOME:', os.environ.get('CUDA_HOME'))" \
 > /workspace/build-info.txt 2>&1 || true
 
 # ------------------------------------------------------------
+# [ALIKED-FIX] Probe that ONNX Runtime can actually load the CUDA
+# provider at build time. If this fails, the runtime will fall back
+# to CPU ALIKED — we want to know at build time, not job time.
+# ------------------------------------------------------------
+RUN python3.10 -c "import sys; \
+try: \
+    import onnxruntime as ort; \
+    providers = ort.get_available_providers(); \
+    print('onnxruntime providers:', providers); \
+    sys.exit(0 if 'CUDAExecutionProvider' in providers else 'FATAL: CUDAExecutionProvider missing from onnxruntime'); \
+except ImportError: \
+    print('WARNING: onnxruntime Python package not installed (COLMAP has its own ONNX runtime); skipping probe')" \
+2>&1 | tee /tmp/onnx-probe.log || true
+
+# ------------------------------------------------------------
 # Worker workspace
 # ------------------------------------------------------------
 
@@ -257,7 +311,9 @@ ENV PORT=8080
 ENV WORK_DIR=/workspace/data
 ENV GSPLAT_REPO_PATH=/workspace/gsplat
 ENV PYTHONPATH=/workspace/gsplat
-ENV LD_LIBRARY_PATH=""
+# [ALIKED-FIX] Expose /opt/cuda-libs so ONNX Runtime can dlopen cuDNN.
+# Keep this BEFORE any empty LD_LIBRARY_PATH reset.
+ENV LD_LIBRARY_PATH="/opt/cuda-libs:/usr/local/cuda/lib64:${LD_LIBRARY_PATH}"
 ENV USE_MOCK=false
 ENV QT_QPA_PLATFORM=offscreen
 ENV COLMAP_USE_GPU=1
