@@ -163,8 +163,7 @@ RUN cmake .. \
     -DCMAKE_CUDA_ARCHITECTURES="80;86;89;90" \
     -DCeres_DIR=/usr/local/lib/cmake/Ceres \
     -DCOLMAP_HASH_MAP_BACKEND=STD \
-    -DFETCH_ONNX=OFF \
-    -DONNX_ENABLED=OFF \
+    -DONNX_ENABLED=ON \
     -DCMAKE_INSTALL_PREFIX=/usr/local
 
 RUN ninja -j"$(nproc)"

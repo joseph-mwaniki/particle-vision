@@ -8,9 +8,12 @@ from typing import Callable, Optional
 
 from config import (
     COLMAP_EXHAUSTIVE_MAX_FRAMES,
+    COLMAP_FEATURE_TYPE,
     COLMAP_MATCHER,
+    COLMAP_MATCHER_TYPE,
     COLMAP_QUALITY,
     COLMAP_SEQUENTIAL_OVERLAP,
+    COLMAP_SEQUENTIAL_QUADRATIC_OVERLAP,
     COLMAP_USE_GPU,
     find_colmap_binary,
 )
@@ -26,8 +29,8 @@ ProgressFn = Callable[[str, int, str], None]
 # COLMAP quality presets (camera model + feature settings)
 _QUALITY_PRESETS = {
     "low": {"max_image_size": 1600, "max_num_features": 4096},
-    "medium": {"max_image_size": 2048, "max_num_features": 8192},
-    "high": {"max_image_size": 3200, "max_num_features": 16384},
+    "medium": {"max_image_size": 2048, "max_num_features": 4096},
+    "high": {"max_image_size": 3200, "max_num_features": 4096},
 }
 
 
@@ -41,25 +44,20 @@ def _matcher_command(colmap_bin: str, database_path: Path, matcher: str) -> list
         return [
             colmap_bin,
             "exhaustive_matcher",
-            "--database_path",
-            str(database_path),
-            "--FeatureMatching.use_gpu",
-            str(COLMAP_USE_GPU),
+            "--database_path", str(database_path),
+            "--FeatureMatching.type", COLMAP_MATCHER_TYPE,
+            "--FeatureMatching.use_gpu", str(COLMAP_USE_GPU),
         ]
     if matcher == "sequential":
         return [
             colmap_bin,
             "sequential_matcher",
-            "--database_path",
-            str(database_path),
-            "--SequentialMatching.overlap",
-            str(COLMAP_SEQUENTIAL_OVERLAP),
-            "--SequentialMatching.quadratic_overlap",
-            "1",
-            "--SequentialMatching.loop_detection",
-            "0",
-            "--FeatureMatching.use_gpu",
-            str(COLMAP_USE_GPU),
+            "--database_path", str(database_path),
+            "--FeatureMatching.type", COLMAP_MATCHER_TYPE,
+            "--SequentialMatching.overlap", str(COLMAP_SEQUENTIAL_OVERLAP),
+            "--SequentialMatching.quadratic_overlap", str(COLMAP_SEQUENTIAL_QUADRATIC_OVERLAP),
+            "--SequentialMatching.loop_detection", "0",
+            "--FeatureMatching.use_gpu", str(COLMAP_USE_GPU),
         ]
     if matcher == "vocab_tree":
         raise RuntimeError("vocab_tree requires a tree file and is not configured.")
@@ -199,9 +197,11 @@ def run_colmap(
                 abs_images,
                 "--ImageReader.single_camera",
                 "1",
+                "--FeatureExtraction.type",
+                COLMAP_FEATURE_TYPE,
                 "--FeatureExtraction.max_image_size",
                 str(preset["max_image_size"]),
-                "--SiftExtraction.max_num_features",
+                "--AlikedExtraction.max_num_features",
                 str(preset["max_num_features"]),
                 "--FeatureExtraction.use_gpu",
                 str(COLMAP_USE_GPU),
@@ -225,7 +225,9 @@ def run_colmap(
                     "1",
                     "--FeatureExtraction.max_image_size",
                     str(preset["max_image_size"]),
-                    "--SiftExtraction.max_num_features",
+                    "--FeatureExtraction.type",
+                    COLMAP_FEATURE_TYPE,
+                    "--AlikedExtraction.max_num_features",
                     str(preset["max_num_features"]),
                     "--FeatureExtraction.use_gpu",
                     "0",
