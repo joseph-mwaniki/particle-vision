@@ -134,6 +134,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && (ldconfig -p | grep -i cudnn || true)
 
 # ------------------------------------------------------------
+# [ALIKED-FIX] ONNX Runtime CUDA provider is linked against CUDA 12.
+# Install CUDA 12 cublas runtime so libcublasLt.so.12 is resolvable.
+# ------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libcublas12 \
+    && rm -rf /var/lib/apt/lists/* \
+    && ldconfig \
+    && (ldconfig -p | grep "libcublasLt.so.12" || true)
+
+# ------------------------------------------------------------
 # Build Ceres Solver from master (includes cuDSS support)
 # ------------------------------------------------------------
 
